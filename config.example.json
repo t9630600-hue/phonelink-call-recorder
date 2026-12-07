@@ -1,6 +1,10 @@
 {
-  "OutDir": "C:\\Users\\YOU\\Music\\Call Recordings",
-  "Ffmpeg": "C:\\Tools\\ffmpeg\\ffmpeg.exe",
-  "MicMatch": "",
-  "CallWord": "Call"
+    "OutDir":  "C:\\Users\\YOU\\Music\\Call Recordings",
+    "Ffmpeg":  "C:\\Tools\\ffmpeg\\ffmpeg.exe",
+    "MicMatch":  "",
+    "CallWord":  "Call",
+    "MinSeconds":  10,
+    "MonthFolders":  true,
+    "KeepDays":  0,
+    "LogMaxMB":  5
 }

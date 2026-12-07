@@ -8,6 +8,10 @@ param(
   [string]$MicMatch = '',                      # часть имени микрофона; пусто: микрофон связи по умолчанию
   [string]$CallWord = 'Call',                  # имя файла, если контакт не определён
   [int]$PollMs = 700,
+  [int]$MinSeconds = 10,                       # записи короче (сброшенные/неотвеченные звонки) не сохранять
+  [bool]$MonthFolders = $true,                 # раскладывать записи по папкам «2026-12»
+  [int]$KeepDays = 0,                          # удалять записи старше N дней (0 — хранить всегда)
+  [int]$LogMaxMB = 5,                          # при превышении журнал переименовывается в CallRecorder.old.log
   [switch]$DebugLog,                           # подробный журнал аудиосеансов
   [switch]$Once                                # для проверки: показать состояние и выйти
 )
@@ -26,6 +30,34 @@ if (-not $Ffmpeg) {
 }
 $LogFile = Join-Path $PSScriptRoot 'CallRecorder.log'
 function Write-Log($m) { $line = '{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $m; Add-Content -Path $LogFile -Value $line -Encoding UTF8; Write-Host $line }
+# Журнал не разрастается: старый уходит в CallRecorder.old.log
+function Limit-Log {
+  try {
+    if ((Test-Path $LogFile) -and (Get-Item $LogFile).Length -gt $LogMaxMB * 1MB) {
+      Move-Item -Force $LogFile (Join-Path $PSScriptRoot 'CallRecorder.old.log')
+    }
+  } catch {}
+}
+# Удалить записи старше KeepDays дней (по умолчанию выключено)
+function Remove-OldRecordings {
+  if ($KeepDays -le 0 -or -not (Test-Path $OutDir)) { return }
+  $limit = (Get-Date).AddDays(-$KeepDays); $n = 0
+  Get-ChildItem $OutDir -Recurse -File -Filter *.mp3 | Where-Object LastWriteTime -lt $limit | ForEach-Object {
+    try { Remove-Item -LiteralPath $_.FullName -Force; $n++ } catch {}
+  }
+  if ($n) { Write-Log "Удалено старых записей (старше $KeepDays дн.): $n" }
+}
+# Номер телефона в едином виде: 00998901234567 / 901234567 → +998 90 123 45 67
+function Format-Phone($s) {
+  if ($s -notmatch '^[\d\s+()\-]{7,}$') { return $s }
+  $d = $s -replace '\D', ''
+  if ($d.StartsWith('00')) { $d = $d.Substring(2) }
+  if ($d.Length -eq 9) { $d = '998' + $d }
+  if ($d.Length -eq 12 -and $d.StartsWith('998')) {
+    return '+998 {0} {1} {2} {3}' -f $d.Substring(3, 2), $d.Substring(5, 3), $d.Substring(8, 2), $d.Substring(10, 2)
+  }
+  return $s
+}
 
 # Не запускать вторую копию
 $mutex = New-Object System.Threading.Mutex($false, 'Global\CallRecorder_PhoneLink')
@@ -257,7 +289,7 @@ function Stop-Recording($rec) {
   $secs = ((Get-Date) - $rec.Start).TotalSeconds
   $cw = Join-Path $rec.Tmp 'caller.wav'; $mw = Join-Path $rec.Tmp 'me.wav'
   # Начало — с момента, когда сняли трубку (с запасом 0,5 сек)
-  $ss = 0; if ($null -ne $rec.Connect) { $ss = [math]::Max(0, $rec.Connect - 0.3) } else { Write-Log 'Таймер звонка не найден — запись целиком' }
+  $ss = 0; if ($null -ne $rec.Connect) { $ss = [math]::Max(0, $rec.Connect - 0.3) } elseif ($DebugLog) { Write-Log 'Таймер звонка не найден — запись целиком' }
   $len = $secs - $ss
   # Имя файла: имя контакта/номер из окна звонка; если окна не было — из журнала вызовов (ждём до 6 сек)
   $who = $rec.Name
@@ -268,9 +300,13 @@ function Stop-Recording($rec) {
       else { Start-Sleep -Seconds 1 }
     }
   }
-  $who = if ($who) { Get-SafeName $who } else { $null }; if (-not $who) { $who = $CallWord }
-  $rec.File = Join-Path $OutDir "$who $($rec.Stamp).mp3"
-  if ($len -lt 3 -or -not (Test-Path $cw) -or -not (Test-Path $mw)) { Write-Log 'Запись слишком короткая, удалена' }
+  $who = if ($who) { Get-SafeName (Format-Phone $who) } else { $null }; if (-not $who) { $who = $CallWord }
+  $dir = if ($MonthFolders) { Join-Path $OutDir $rec.Start.ToString('yyyy-MM') } else { $OutDir }
+  if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+  $rec.File = Join-Path $dir "$who $($rec.Stamp).mp3"
+  if ($len -lt [math]::Max(3, $MinSeconds) -or -not (Test-Path $cw) -or -not (Test-Path $mw)) {
+    Write-Log ('Запись не сохранена: {0:N0} сек — короче {1} сек (сброшенный или неотвеченный звонок)' -f $len, $MinSeconds)
+  }
   else {
     $secs = $len
     # Собеседник — левый канал, вы — правый; выравнивание громкости, MP3
@@ -298,10 +334,15 @@ if ($Once) {
 }
 if (-not $Ffmpeg -or -not (Test-Path $Ffmpeg)) { Write-Log 'Не найден ffmpeg.exe: положите его рядом со скриптом, добавьте в PATH или укажите Ffmpeg в config.json'; exit 1 }
 
+Limit-Log
 Write-Log 'Автозапись звонков запущена'
-$rec = $null; $idle = 0; $lastSum = ''
+Remove-OldRecordings
+$rec = $null; $idle = 0; $lastSum = ''; $lastChores = Get-Date
 while ($true) {
   try {
+    if (-not $rec -and ((Get-Date) - $lastChores).TotalHours -ge 1) {   # раз в час, между звонками
+      $lastChores = Get-Date; Limit-Log; Remove-OldRecordings
+    }
     if ($DebugLog) { $sum = [CR.Audio]::Summary(); if ($sum -ne $lastSum) { Write-Log "Сеансы: $sum"; $lastSum = $sum } }
     $d = Get-CallState
     $active = [bool]$d.OutDev -and [bool]$d.MicId

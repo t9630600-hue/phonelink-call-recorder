@@ -20,9 +20,11 @@ Phone Link can make and receive phone calls over Bluetooth, but it has no way to
 
 - Detects a Phone Link call automatically (no buttons to press).
 - Records **both sides** into one stereo MP3: the other person on the **left** channel, you on the **right**. Volume is normalized.
-- **Cuts off the ringing**: the recording starts the moment the call is answered (read from the call timer in the Phone Link call window).
-- **Names files by contact**: `Mom 2026-11-24 10-24-43.mp3` (or the phone number if the contact is unknown).
-- Runs hidden in the background and starts with Windows. No admin rights, no drivers, nothing installed except ffmpeg.
+- **Records the whole call**, even when Windows re-routes the call audio on answer: recording continues while the Phone Link call window is open.
+- **Cuts off the ringing** when Phone Link shows a call timer in the call window title (older Phone Link versions; newer ones hide it — then the recording keeps the ringing).
+- **Names files by contact**: `Mom 2026-11-24 10-24-43.mp3`; unknown numbers are written uniformly as `+998 90 123 45 67`.
+- **Sorted by month**: `2026-12\…mp3`. Missed / rejected calls shorter than 10 s are not saved. Optional auto-delete after N days.
+- Runs hidden in the background and starts with Windows (Task Scheduler at logon + a check every 10 minutes, so it comes back after a crash). No admin rights, no drivers, nothing installed except ffmpeg.
 
 ## How it works
 
@@ -31,7 +33,7 @@ Phone Link can make and receive phone calls over Bluetooth, but it has no way to
 | Call detection | During a Bluetooth HFP call a Windows service (`svchost`) bridges the phone audio to your headphones. Its audio session carries the GUID of the phone's Hands-Free endpoint — that's the signal. |
 | Other person's voice | WASAPI **loopback** of the output device the call is playing on. (The Hands-Free endpoint itself can't be opened by other apps.) |
 | Your voice | WASAPI capture of the microphone the call service is using. |
-| Answer moment & contact name | UI Automation reads the Phone Link call window: the title shows the call timer (`06:31 - …`) and the window holds the contact name. |
+| Call still going, answer moment, contact name | UI Automation reads the Phone Link call window (the one with the *End* button): while it is open the call is on; its title may show the call timer (`06:31 - …`); the window holds the contact name. |
 | MP3 | ffmpeg: resample, normalize (`dynaudnorm`), merge to stereo, `libmp3lame` 96 kbps. |
 
 All in PowerShell 5.1 + inline C# (`WasapiRec.cs`), nothing to compile.
@@ -44,7 +46,11 @@ All in PowerShell 5.1 + inline C# (`WasapiRec.cs`), nothing to compile.
    - `Ffmpeg` — path to ffmpeg.exe
    - `MicMatch` — part of your microphone's name (default: the mic the call uses)
    - `CallWord` — file name when the contact is unknown
-3. Run `Install.ps1` (right click → *Run with PowerShell*). Done.
+   - `MinSeconds` — don't save recordings shorter than this (default 10)
+   - `MonthFolders` — put recordings into `yyyy-MM` folders (default `true`)
+   - `KeepDays` — delete recordings older than N days (default `0` = keep forever)
+   - `LogMaxMB` — rotate the log at this size (default 5)
+3. Run `Install.ps1` (right click → *Run with PowerShell*). It creates the scheduled task *PhoneLink Call Recorder* and starts recording. Done.
 
 Check the state at any time: `powershell -ExecutionPolicy Bypass -File CallRecorder.ps1 -Once`.
 Log: `CallRecorder.log`. Remove: `Uninstall.ps1`.
@@ -66,11 +72,14 @@ Recording laws differ between countries. In many places you must tell the other 
 Автоматическая запись звонков приложения **«Связь с телефоном»** (Phone Link) в Windows 10/11.
 
 - Сам замечает звонок и пишет **обе стороны** в один MP3: собеседник — левый канал, вы — правый.
-- **Обрезает гудки**: запись начинается с момента, когда сняли трубку.
+- **Пишет звонок целиком**, пока открыто окно звонка «Связи с телефоном», даже если Windows переключает звук при ответе.
+- **Обрезает гудки**, если «Связь с телефоном» показывает таймер в заголовке окна звонка (в новых версиях его нет — тогда гудки остаются).
+- **Раскладывает по месяцам** (`2026-12\…`), номера пишет единообразно (`+998 90 123 45 67`), сброшенные звонки короче 10 секунд не сохраняет.
+- **Не «засыпает»**: Планировщик Windows запускает запись при входе и проверяет её каждые 10 минут.
 - **Называет файл именем контакта**: `Мама 2026-11-24 10-24-43.mp3`.
 - Работает скрыто и запускается вместе с Windows. Права администратора не нужны.
 
-**Установка:** положите `ffmpeg.exe` рядом со скриптом. При желании скопируйте `config.example.json` в `config.json` и поменяйте папку записей. Затем запустите `Install.ps1`.
+**Установка:** положите `ffmpeg.exe` рядом со скриптом. При желании скопируйте `config.example.json` в `config.json` и поменяйте папку записей, минимальную длину записи (`MinSeconds`), срок хранения (`KeepDays`). Затем запустите `Install.ps1`.
 
 **Удаление:** `Uninstall.ps1`. Сами записи при этом не удаляются.
 
