@@ -240,13 +240,15 @@ function Start-Recording($st) {
 
 function Update-CallInfo($rec) {
   $el = ((Get-Date) - $rec.Start).TotalSeconds
-  $i = Get-CallWindowInfo; if (-not $i) { return }
+  $i = Get-CallWindowInfo; if (-not $i) { return $false }
   if ($i.Name -and $i.Name -ne $rec.Name) { $rec.Name = $i.Name; Write-Log "Контакт в окне звонка: $($i.Name)" }
+  if ($i.Title -and $i.Title -ne $rec.LastTitle) { $rec | Add-Member -Force LastTitle $i.Title; Write-Log "Заголовок окна звонка: '$($i.Title)'" }
   if ($i.Timer -ge 0) {
     $c = [math]::Max(0, $el - $i.Timer - 1)   # таймер показывает целые секунды — берём с запасом
     if ($null -eq $rec.Connect) { Write-Log ('Трубку сняли: ~{0:N1} сек от начала записи (таймер {1})' -f $c, $i.Title) }
     if ($null -eq $rec.Connect -or $c -lt $rec.Connect) { $rec.Connect = $c }
   }
+  return $true    # окно звонка открыто — звонок идёт
 }
 
 function Stop-Recording($rec) {
@@ -305,7 +307,13 @@ while ($true) {
     $active = [bool]$d.OutDev -and [bool]$d.MicId
     if ($active -and -not $rec) { Write-Log 'Звонок обнаружен'; $rec = Start-Recording $d; $idle = 0 }
     elseif ($rec) {
-      if ($active) { Update-CallInfo $rec }
+      # Звонок идёт, пока есть звук звонка ИЛИ открыто окно звонка «Связи с телефоном»
+      $win = [bool](Update-CallInfo $rec)
+      if ($active -ne $rec.LastActive -or $win -ne $rec.LastWin) {
+        Write-Log ("Состояние: звук звонка={0}, окно звонка={1}" -f $active, $win)
+        $rec | Add-Member -Force LastActive $active; $rec | Add-Member -Force LastWin $win
+      }
+      $active = $active -or $win
       if (-not $active) { $idle++; if ($idle -ge 3) { Stop-Recording $rec; $rec = $null; $idle = 0 } }
       else { $idle = 0 }
     }
