@@ -6,7 +6,10 @@ $vbs  = Join-Path $PSScriptRoot 'Start-CallRecorder.vbs'
 $task = 'PhoneLink Call Recorder'
 $user = "$env:USERDOMAIN\$env:USERNAME"
 
-$action   = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$vbs`""
+$action   = @(New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$vbs`"")
+# Optional transcription (needs TranscribeHost in config.json); exits at once when not configured
+$tvbs = Join-Path $PSScriptRoot 'Start-Transcriber.vbs'
+if (Test-Path $tvbs) { $action += New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$tvbs`"" }
 $atLogon  = New-ScheduledTaskTrigger -AtLogOn -User $user; $atLogon.Delay = 'PT1M'
 $every10  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 10)
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `

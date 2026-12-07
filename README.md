@@ -55,6 +55,21 @@ All in PowerShell 5.1 + inline C# (`WasapiRec.cs`), nothing to compile.
 Check the state at any time: `powershell -ExecutionPolicy Bypass -File CallRecorder.ps1 -Once`.
 Log: `CallRecorder.log`. Remove: `Uninstall.ps1`.
 
+## Transcripts and ringing trim (optional)
+
+If you have a Linux box with an NVIDIA GPU reachable over SSH (key login), every recording can get a text file next to it:
+
+```
+[00:03] You: Hello!
+[00:04] Caller: Assalomu alaykum!
+```
+
+1. On the server: `pip install faster-whisper`, copy `server/transcribe_call.py` to e.g. `~/callrec/`.
+2. In `config.json`: `TranscribeHost` = `user@server`, `TranscribeDir` = `~/callrec`, `TranscribePython` = path to that python.
+3. Run `Install.ps1` again. `Transcribe-Calls.ps1` runs in the background, picks up new recordings once a minute, and also cuts the ringing before the first spoken phrase (`TrimRinging`).
+
+Each channel is transcribed separately, so the text shows who said what. Language is chosen per phrase between Russian and Uzbek (edit `LANGS` in the script for other languages). Stock Whisper handles Russian well; Uzbek phone speech is weak — a dedicated Uzbek model would do better.
+
 ## Limitations
 
 - Everything that plays in your headphones during the call ends up in the recording (e.g. notification sounds).
@@ -82,6 +97,8 @@ Recording laws differ between countries. In many places you must tell the other 
 **Установка:** положите `ffmpeg.exe` рядом со скриптом. При желании скопируйте `config.example.json` в `config.json` и поменяйте папку записей, минимальную длину записи (`MinSeconds`), срок хранения (`KeepDays`). Затем запустите `Install.ps1`.
 
 **Удаление:** `Uninstall.ps1`. Сами записи при этом не удаляются.
+
+**Расшифровка в текст (по желанию):** если есть сервер с видеокартой NVIDIA и доступом по SSH, рядом с каждой записью появляется файл `.txt` с разговором — «[00:03] Вы: …» / «[00:04] Собеседник: …». Заодно обрезаются гудки до первой фразы. Настройка — `TranscribeHost` в `config.json` и скрипт `server/transcribe_call.py` на сервере. Русский распознаётся хорошо, узбекская телефонная речь — пока слабо.
 
 **Ограничения:** в запись попадает всё, что звучит в наушниках во время звонка. Имя контакта берётся из окна звонка «Связи с телефоном»: если Microsoft его переделает, файл будет назван по дате.
 

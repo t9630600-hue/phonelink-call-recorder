@@ -6,5 +6,10 @@
     "MinSeconds":  10,
     "MonthFolders":  true,
     "KeepDays":  0,
-    "LogMaxMB":  5
+    "LogMaxMB":  5,
+    "TranscribeHost":  "",
+    "TranscribeDir":  "~/callrec",
+    "TranscribePython":  "python3",
+    "TrimRinging":  true,
+    "TranscribeSinceDays":  30
 }
